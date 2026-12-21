@@ -27,6 +27,11 @@ qt_add_executable(${PROJECT_NAME}
     main.cpp
     mainwindow.cpp
     mainwindow.h
+    control.h
+    control.cpp
+    volumedialog.h
+    volumedialog.cpp
+
     mainwindow.ui
 )
 

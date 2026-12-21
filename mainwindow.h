@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Fluent/FluentMenu.h>
+#include <Fluent/FluentWidget.h>
 #include <QMainWindow>
 #include <Fluent/FluentMainWindow.h>
 
@@ -18,5 +20,10 @@ public:
     ~MainWindow();
 
 private:
+    void initSingalSlot();
+    void showFileOpenInfo(QString&& title, QString&& info);
+
     Ui::MainWindow *ui;
+    Fluent::FluentMenu* m_file_menu = nullptr;
+    QString m_file_path;
 };
