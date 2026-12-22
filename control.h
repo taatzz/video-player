@@ -1,5 +1,6 @@
 #pragma once
 #include <QWidget>
+#include <qtmetamacros.h>
 
 #include "volumedialog.h"
 
@@ -11,11 +12,16 @@ class QFrame;
 
 class Control : public Fluent::FluentWidget
 {
+    Q_OBJECT
+
 public:
     Control(QWidget* parent = nullptr);
     ~Control();
 
     int volume() const { return m_volume; }
+
+signals:
+    void playButtonClicked(bool);
 
 private:
     void initSingalSlots();
@@ -29,4 +35,5 @@ private:
     Fluent::FluentButton* m_files_button = nullptr;
     QFrame* m_split_line = nullptr;
     int m_volume = 50;
+    bool m_is_playing = true;
 };

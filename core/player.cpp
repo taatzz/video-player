@@ -11,7 +11,7 @@ static const size_t MAX_V_FRAME   = 24;     // 视频帧队列上限，防止内
 static const size_t MAX_V_PACKET  = 48;     // 视频包队列上限（反压）
 #define MAX_OUT_SAMPLES 192000
 
-Player::Player(std::string filePath) : _filePath(std::move(filePath))
+Player::Player()
 {
     // 默认实现；外部可用 SetVideoOutput / SetAudioOutput 替换
     _sdlRenderer = std::make_unique<SDLRenderer>();
@@ -1018,8 +1018,11 @@ void Player::requestSeekRelative(double delta_sec)
 }
 
 //  主循环
-int Player::run()
+int Player::run(std::string file_path)
 {
+    if(file_path.empty()) return -1;
+    else _filePath = file_path;
+
     if (!_pFormatCtx.get())
     {
         int ret = ffmpeg_init();
@@ -1063,6 +1066,12 @@ int Player::run()
         // 时钟还没就绪时先别出帧，否则开头会按解码速度快进
         if (!clockReady())
         {
+            // 这里也要处理命令队列，否则音频初始化失败时 Stop 永远收不到，析构时 join 会卡死
+            if (!pumpEvents())
+            {
+                _running = false;
+                break;
+            }
             if (!_running)
                 break;
             SDL_Delay(1);

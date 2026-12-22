@@ -1,16 +1,19 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "control.h"
+#include "video_widget.h"
+#include "core/player.h"
+#include "core/SDLRenderer.h"
 
 #include "Fluent/FluentMenuBar.h"
 #include "Fluent/FluentMenu.h"
 #include "Fluent/FluentToast.h"
 
-
 #include <Fluent/FluentWidget.h>
-#include <qstringliteral.h>
+#include <QDebug>
 #include <QFileDialog>
 #include <QVBoxLayout>
+#include <qstringliteral.h>
 
 MainWindow::MainWindow(QWidget *parent)
     : Fluent::FluentMainWindow(parent)
@@ -33,17 +36,32 @@ MainWindow::MainWindow(QWidget *parent)
     layout->setSpacing(0);
 
     // 上方播放区：占满剩余空间
-    auto player_widget = new Fluent::FluentWidget(w);
-    player_widget->setBackgroundRole(Fluent::FluentWidget::BackgroundRole::WindowBackground);
-    player_widget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    player_widget->setMinimumHeight(200);
+    m_player_widget = new Fluent::FluentWidget(w);
+    m_player_widget->setBackgroundRole(Fluent::FluentWidget::BackgroundRole::WindowBackground);
+    m_player_widget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    m_player_widget->setMinimumHeight(200);
+
+    // 视频画布：提供原生窗口句柄给 SDLRenderer 渲染
+    auto* player_layout = new QVBoxLayout(m_player_widget);
+    player_layout->setContentsMargins(0, 0, 0, 0);
+    player_layout->setSpacing(0);
+    m_video_widget = new VideoWidget(m_player_widget);
+    player_layout->addWidget(m_video_widget);
 
     // 下方控制栏：固定高度，贴在底部
-    auto control = new Control(w);
+    m_control = new Control(w);
 
-    layout->addWidget(player_widget, 1);
-    layout->addWidget(control);
+    layout->addWidget(m_player_widget, 1);
+    layout->addWidget(m_control);
     this->setCentralWidget(w);
+
+    // FluentMainWindow 的窗口边框遮罩（FluentMainWindowBorderOverlay）铺满整个内容区，
+    // 它原本是 Qt 的无窗口控件，只设置了 WA_TransparentForMouseEvents。引入原生视频窗口
+    // （VideoWidget）后，Qt 会把同一层级的控件提升为原生 HWND，遮罩也变成覆盖全窗口的
+    // 最上层原生子窗口：既会拦截真实鼠标输入（控件点不动），又会在视频区域画出黑块。
+    // 这里直接隐藏该遮罩，牺牲窗口外沿的装饰描边，保证原生视频画面和输入事件正常。
+    if (auto* overlay = findChild<QWidget*>(QStringLiteral("FluentMainWindowBorderOverlay")))
+        overlay->hide();
 
     // 初始化信号槽
     initSingalSlot();
@@ -51,11 +69,50 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    // 先停掉播放线程并等待退出，再销毁 Player（含 SDLRenderer）和 Qt 控件
+    stopPlayback();
     delete ui;
+}
+
+void MainWindow::startPlayback(const QString& file_path)
+{
+    stopPlayback();
+
+    // SDL 绑定到 VideoWidget 的原生窗口，窗口尺寸/位置/销毁由 Qt 负责
+    auto renderer = std::make_unique<SDLRenderer>(m_video_widget->nativeHandle());
+    m_renderer = renderer.get();
+
+    m_player = std::make_unique<Player>();
+    m_player->SetVideoOutput(std::move(renderer));
+
+    const std::string path = file_path.toStdString();
+    m_player_thread = std::thread([this, path] {
+        const int ret = m_player->run(path);
+        if (ret < 0)
+            qWarning() << "播放失败，返回码:" << ret;
+    });
+}
+
+void MainWindow::stopPlayback()
+{
+    m_renderer = nullptr;
+    if (m_player) {
+        m_player->Post(PlayerCommand::Stop);
+        if (m_player_thread.joinable())
+            m_player_thread.join();
+        m_player.reset();
+    } else if (m_player_thread.joinable()) {
+        m_player_thread.join();
+    }
 }
 
 void MainWindow::initSingalSlot()
 {
+    connect(m_video_widget, &VideoWidget::sizeChanged, this, [this](int w, int h) {
+        if (m_renderer)
+            m_renderer->RequestResize(w, h);
+    });
+
     connect(m_file_menu->actions()[0], &QAction::triggered, this, [this] {
         // 打开文件的逻辑
         QString file_name = QFileDialog::getOpenFileName(this, 
@@ -80,6 +137,7 @@ void MainWindow::initSingalSlot()
             else
             {
                 setWindowTitle(QStringLiteral("视频播放器-") + file_name);
+                startPlayback(m_file_path);
             }
         }
         else {
@@ -88,6 +146,12 @@ void MainWindow::initSingalSlot()
                 QStringLiteral("选择文件的路径为空，请重新选择")
             );
         }   
+    });
+
+    connect(m_control, &Control::playButtonClicked, this, [this](bool state) {
+        if (!m_player) return;
+        if(state) m_player->Post(PlayerCommand::Pause);
+        else m_player->Post(PlayerCommand::Play);
     });
 }
 

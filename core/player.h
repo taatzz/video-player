@@ -63,7 +63,7 @@ struct SwsRelease {
 class Player
 {
 public:
-    explicit Player(std::string filePath);
+    explicit Player();
     ~Player();
 
     Player(const Player&)            = delete;
@@ -79,7 +79,7 @@ public:
     void Post(PlayerCommand id, double arg = 0.0);
 
     // 初始化 + 播放，0 成功、负数失败
-    int run();
+    int run(std::string file_path);
     int audio_run();
 
 private:

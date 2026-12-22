@@ -31,7 +31,9 @@ Control::Control(QWidget* parent) : Fluent::FluentWidget(parent)
     m_play_button = new Fluent::FluentButton(QStringLiteral("播放"), this);
     m_files_button = new Fluent::FluentButton(QStringLiteral("文件列表"), this);
     m_volume_button = new Fluent::FluentButton(QStringLiteral("音量"), this);
-    // m_volume_button->setIcon(QIcon(":/icons/volume.svg"));
+    m_play_button->setIcon(QIcon(":/resources/icons/play.svg"));
+    m_files_button->setIcon(QIcon(":/resources/icons/list.svg"));
+    m_volume_button->setIcon(QIcon(":/resources/icons/volume.svg"));
     m_volume_button->setPrimary(true);
 
     // 用普通 QWidget 承载按钮行，避免 FluentWidget 默认的 WindowBackground 覆盖控制栏底色
@@ -77,4 +79,18 @@ void Control::initSingalSlots()
     // 主题切换时同步分隔线颜色
     connect(&Fluent::ThemeManager::instance(), &Fluent::ThemeManager::themeChanged,
             this, [this] { updateSplitLineColor(); });
+
+    connect(m_play_button, &Fluent::FluentButton::clicked, this, [this]{
+        emit playButtonClicked(m_is_playing);
+        if(m_is_playing) 
+        {
+            m_play_button->setIcon(QIcon(":/resources/icons/pause.svg"));
+            m_is_playing = false;
+        }
+        else 
+        {
+            m_is_playing = true;
+            m_play_button->setIcon(QIcon(":/resources/icons/play.svg"));
+        }
+    });
 }
