@@ -15,6 +15,7 @@ class Player;
 class VideoWidget;
 class SDLRenderer;
 class QTimer;
+class QssManager;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -55,4 +56,5 @@ private:
     bool m_is_playing = false;
     int m_playback_id = 0;   // 播放代际号：作废旧播放线程延迟投递的结束回调
     QTimer* m_progress_timer = nullptr;
+    QssManager* m_qss_manager = nullptr;
 };

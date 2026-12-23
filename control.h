@@ -7,10 +7,10 @@
 
 #include "Fluent/FluentWidget.h"
 #include "Fluent/FluentFlyout.h"
-#include "Fluent/FluentButton.h"
 #include "Fluent/FluentSlider.h"
 
 class QFrame;
+class QPushButton;
 
 class Control : public Fluent::FluentWidget
 {
@@ -30,6 +30,8 @@ public:
     void setFilesList(const QStringList& files_list);
     void setPlaybackState(PlaybackState state);
     PlaybackState playbackState() const { return m_state; }
+    void setPrevEnable(bool enable);
+    void setNextEnable(bool enable);
     void setFilesEnable(bool enable);
     void setDuration(double duration);
     void setTime(double time);
@@ -56,9 +58,11 @@ private:
     Fluent::FluentLabel* m_time_label = nullptr;
     Fluent::FluentFlyout* m_volume_flyout = nullptr;
     Fluent::FluentFlyout* m_files_flyout = nullptr;
-    Fluent::FluentButton* m_volume_button = nullptr;
-    Fluent::FluentButton* m_play_button = nullptr;
-    Fluent::FluentButton* m_files_button = nullptr;
+    QPushButton* m_volume_button = nullptr;
+    QPushButton* m_prev_button = nullptr;
+    QPushButton* m_play_button = nullptr;
+    QPushButton* m_next_button = nullptr;
+    QPushButton* m_files_button = nullptr;
     QFrame* m_split_line = nullptr;
     int m_volume = 50;
     double m_time = 0.0;

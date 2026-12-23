@@ -1,6 +1,5 @@
 #include "control.h"
 
-#include <Fluent/FluentButton.h>
 #include <Fluent/FluentLabel.h>
 #include <Fluent/FluentTheme.h>
 #include <QEvent>
@@ -9,6 +8,7 @@
 #include <QStyle>
 #include <QSignalBlocker>
 #include <QHBoxLayout>
+#include <QPushButton>
 #include <QVBoxLayout>
 #include <qboxlayout.h>
 #include <qlayout.h>
@@ -77,12 +77,25 @@ Control::Control(QWidget* parent) : Fluent::FluentWidget(parent)
     m_volume_flyout = new Fluent::FluentFlyout(this);
     m_volume_flyout->setContentWidget(m_volume_dialog);
     m_volume_flyout->setContentMargins(QMargins(12, 12, 12, 12));
-    m_play_button = new Fluent::FluentButton(QStringLiteral("播放"), this);
-    m_files_button = new Fluent::FluentButton(QStringLiteral("文件列表"), this);
-    m_volume_button = new Fluent::FluentButton(QStringLiteral("音量"), this);
+    // 通用按钮：样式统一由 styles/buttons.qss 控制，通过 buttonType 动态属性选择语义类型，
+    // objectName 用于个别按钮的微调；样式文件热更新后自动重新应用。
+    auto createButton = [this](const QString& text, const QString& objectName, const char* type) {
+        auto* button = new QPushButton(text, this);
+        button->setObjectName(objectName);
+        button->setProperty("buttonType", QString::fromLatin1(type));
+        button->setCursor(Qt::PointingHandCursor);
+        button->setIconSize(QSize(16, 16));
+        return button;
+    };
+    m_play_button = createButton(QStringLiteral("播放"), QStringLiteral("playButton"), "primary");
+    m_prev_button = createButton(QStringLiteral("上一个"), QStringLiteral("prevButton"), "secondary");
+    m_next_button = createButton(QStringLiteral("下一个"), QStringLiteral("nextButton"), "secondary");
+    m_files_button = createButton(QStringLiteral("文件列表"), QStringLiteral("filesButton"), "secondary");
+    m_volume_button = createButton(QStringLiteral("音量"), QStringLiteral("volumeButton"), "primary");
     m_files_button->setIcon(QIcon(":/resources/icons/list.svg"));
     m_volume_button->setIcon(QIcon(":/resources/icons/volume.svg"));
-    m_volume_button->setPrimary(true);
+    m_prev_button->setIcon(QIcon(":/resources/icons/prev.svg"));
+    m_next_button->setIcon(QIcon(":/resources/icons/next.svg"));
 
     // 用普通 QWidget 承载按钮行，避免 FluentWidget 默认的 WindowBackground 覆盖控制栏底色
     auto control_widget = new QWidget(this);
@@ -93,7 +106,9 @@ Control::Control(QWidget* parent) : Fluent::FluentWidget(parent)
     
     layout->addWidget(m_files_button);
     layout->addStretch(1);
+    layout->addWidget(m_prev_button);
     layout->addWidget(m_play_button);
+    layout->addWidget(m_next_button);
     layout->addStretch(1);
     layout->addWidget(m_volume_button);
     root_layout->addWidget(control_widget, 1);
@@ -135,37 +150,24 @@ void Control::setPlaybackState(PlaybackState state)
     case PlaybackState::Idle:
     default:
         m_play_button->setEnabled(false);
-        m_play_button->setStyleSheet(QStringLiteral(R"(
-            /* 禁用状态：放在 :hover 和 :pressed 之后，确保样式优先级正确 */
-            QPushButton:disabled {
-                background-color: #e5e7eb;
-                color: #9ca3af;
-                border: 1px solid #d1d5db;
-            }
-        )"));
         m_play_button->setText(QStringLiteral("播放"));
         m_play_button->setIcon(QIcon(":/resources/icons/play.svg"));
         break;
     }
 }
 
+void Control::setPrevEnable(bool enable)
+{
+    m_prev_button->setEnabled(enable);
+}
+
+void Control::setNextEnable(bool enable)
+{
+    m_next_button->setEnabled(enable);
+}
+
 void Control::setFilesEnable(bool enable)
 {
-    if(!enable)
-    {
-        m_files_button->setStyleSheet(QStringLiteral(R"(
-            /* 禁用状态：放在 :hover 和 :pressed 之后，确保样式优先级正确 */
-            QPushButton:disabled {
-                background-color: #e5e7eb;
-                color: #9ca3af;
-                border: 1px solid #d1d5db;
-            }
-        )"));
-    }
-    else
-    {
-        m_files_button->setStyleSheet(QStringLiteral(""));
-    }
     m_files_button->setEnabled(enable);
 }
 
@@ -235,7 +237,7 @@ void Control::updateSplitLineColor()
 void Control::initSingalSlots()
 {
     // 文件列表按钮点击事件
-    connect(m_files_button, &Fluent::FluentButton::clicked, this, [this]{
+    connect(m_files_button, &QPushButton::clicked, this, [this]{
         if (m_files_flyout->isVisible()) {
             m_files_flyout->hide();
             return;
@@ -243,7 +245,7 @@ void Control::initSingalSlots()
         m_files_flyout->showFor(m_files_button, Fluent::FluentFlyout::Placement::Top);
     });
     // 音量按钮点击事件
-    connect(m_volume_button, &Fluent::FluentButton::clicked, this, [this]{
+    connect(m_volume_button, &QPushButton::clicked, this, [this]{
         if (m_volume_flyout->isVisible()) {
             m_volume_flyout->hide();
             return;
@@ -272,7 +274,7 @@ void Control::initSingalSlots()
 
     // 播放/暂停按钮只负责发出点击事件，具体切到播放还是暂停以及按钮状态
     // 由 MainWindow 根据当前播放状态统一维护
-    connect(m_play_button, &Fluent::FluentButton::clicked, this, [this]{
+    connect(m_play_button, &QPushButton::clicked, this, [this]{
         emit playButtonClicked();
     });
 
@@ -286,5 +288,13 @@ void Control::initSingalSlots()
             // 键盘方向键等非鼠标拖动方式：直接 seek
             emit seekRequested(m_time);
         }
+    });
+    // 下一首
+    connect(m_next_button, &QPushButton::clicked, this, [this]{
+        m_files_dialog->setCurentFile(1);
+    });
+    // 上一首
+    connect(m_prev_button, &QPushButton::clicked, this, [this]{
+        m_files_dialog->setCurentFile(-1);
     });
 }

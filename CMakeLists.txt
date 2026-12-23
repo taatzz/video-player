@@ -46,6 +46,8 @@ qt_add_executable(${PROJECT_NAME}
     volumedialog.h
     filesdialog.cpp
     filesdialog.h
+    qssmanager.cpp
+    qssmanager.h
     resources.qrc
 
     core/common.hpp
@@ -69,8 +71,12 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/core"
 )
 
-# 程序的 main 由 Qt 提供，禁止 SDL.h 把 main 重定义成 SDL_main
-target_compile_definitions(${PROJECT_NAME} PRIVATE SDL_MAIN_HANDLED)
+# 程序的 main 由 Qt 提供，禁止 SDL.h 把 main 重定义成 SDL_main；
+# PLAYER_SOURCE_DIR 用于运行期定位源码目录里的 QSS 文件，方便编辑保存后热更新
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    SDL_MAIN_HANDLED
+    PLAYER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+)
 
 target_link_directories(${PROJECT_NAME} PRIVATE
     "${FFMPEG_ROOT}/lib"
@@ -114,6 +120,15 @@ if(WIN32)
         VERBATIM
     )
 endif()
+
+# 把 QSS 样式目录复制到运行目录，保证程序脱离源码目录也能加载样式
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/styles"
+        "$<TARGET_FILE_DIR:${PROJECT_NAME}>/styles"
+    COMMENT "复制 QSS 样式文件到运行目录"
+    VERBATIM
+)
 
 include(GNUInstallDirs)
 install(TARGETS ${PROJECT_NAME}

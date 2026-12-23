@@ -4,6 +4,7 @@
 #include "video_widget.h"
 #include "core/player.h"
 #include "core/SDLRenderer.h"
+#include "qssmanager.h"
 
 #include "Fluent/FluentMenuBar.h"
 #include "Fluent/FluentMenu.h"
@@ -56,6 +57,8 @@ MainWindow::MainWindow(QWidget *parent)
     // 下方控制栏：固定高度，贴在底部
     m_control = new Control(w);
     m_control->setFilesEnable(false);
+    m_control->setNextEnable(false);
+    m_control->setPrevEnable(false);
 
     layout->addWidget(m_player_widget, 1);
     layout->addWidget(m_control);
@@ -68,6 +71,11 @@ MainWindow::MainWindow(QWidget *parent)
     // 这里直接隐藏该遮罩，牺牲窗口外沿的装饰描边，保证原生视频画面和输入事件正常。
     if (auto* overlay = findChild<QWidget*>(QStringLiteral("FluentMainWindowBorderOverlay")))
         overlay->hide();
+
+    // 加载并监听通用按钮样式文件：保存 buttons.qss 后自动重新应用到主窗口及所有子控件
+    m_qss_manager = new QssManager(this);
+    m_qss_manager->watchFile(QssManager::resolveStyleFile(QStringLiteral("buttons.qss")));
+    m_qss_manager->addTarget(this);
 
     // 初始化信号槽
     initSingalSlot();
@@ -224,12 +232,17 @@ void MainWindow::initSingalSlot()
         processFolder(folderPath);
         m_control->setFilesList(m_files_list);
         m_control->setFilesEnable(true);
+        m_control->setNextEnable(true);
     });
     connect(m_control, &Control::fileChanged, this, [this](int index) {
         if(index < 0 || index >= m_files_list.size()) return;
         m_file_path = m_files_list[index];
         setWindowTitle(QStringLiteral("视频播放器-") + QFileInfo(m_file_path).fileName());
         startPlayback(m_file_path);
+        if(index == m_files_list.size() - 1) m_control->setNextEnable(false);
+        else m_control->setNextEnable(true);
+        if(index == 0) m_control->setPrevEnable(false);
+        else m_control->setPrevEnable(true);
     });
     // 暂停/播放：以 MainWindow 中的 m_is_playing 为准，按钮状态同步交给 Control
     connect(m_control, &Control::playButtonClicked, this, [this] {
