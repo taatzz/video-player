@@ -3,10 +3,12 @@
 #include <qtmetamacros.h>
 
 #include "volumedialog.h"
+#include "filesdialog.h"
 
 #include "Fluent/FluentWidget.h"
 #include "Fluent/FluentFlyout.h"
 #include "Fluent/FluentButton.h"
+#include "Fluent/FluentSlider.h"
 
 class QFrame;
 
@@ -15,25 +17,53 @@ class Control : public Fluent::FluentWidget
     Q_OBJECT
 
 public:
+    enum class PlaybackState {
+        Idle,      // 还没有加载视频：按钮禁用，显示“播放”
+        Playing,   // 正在播放：按钮可点，显示“暂停”
+        Paused,    // 已暂停：按钮可点，显示“播放”
+    };
+
     Control(QWidget* parent = nullptr);
     ~Control();
 
     int volume() const { return m_volume; }
+    void setFilesList(const QStringList& files_list);
+    void setPlaybackState(PlaybackState state);
+    PlaybackState playbackState() const { return m_state; }
+    void setFilesEnable(bool enable);
+    void setDuration(double duration);
+    void setTime(double time);
+    double time() { return m_time; }
 
 signals:
-    void playButtonClicked(bool);
+    void playButtonClicked();
+    void volumeChanged(int);
+    void fileChanged(int);
+    void seekRequested(double seconds);
 
 private:
     void initSingalSlots();
     void updateSplitLineColor();
+    void updateTimeLabel();
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     VolumeDialog* m_volume_dialog = nullptr;
+    FilesDialog* m_files_dialog = nullptr;
+    Fluent::FluentSlider* m_time_slider = nullptr;
+    Fluent::FluentLabel* m_time_label = nullptr;
     Fluent::FluentFlyout* m_volume_flyout = nullptr;
+    Fluent::FluentFlyout* m_files_flyout = nullptr;
     Fluent::FluentButton* m_volume_button = nullptr;
     Fluent::FluentButton* m_play_button = nullptr;
     Fluent::FluentButton* m_files_button = nullptr;
     QFrame* m_split_line = nullptr;
     int m_volume = 50;
-    bool m_is_playing = true;
+    double m_time = 0.0;
+    double m_duration = 0.0;
+    bool m_seeking = false;   // 用户正在拖动/点击进度条
+    bool m_updating = false;  // 程序正在更新进度条（用于屏蔽回环，但不能屏蔽滑块自身信号）
+    PlaybackState m_state = PlaybackState::Idle;
 };

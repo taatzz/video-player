@@ -6,6 +6,7 @@
 #include <Fluent/FluentMainWindow.h>
 
 #include <memory>
+#include <qglobal.h>
 #include <thread>
 
 #include "control.h"
@@ -13,6 +14,7 @@
 class Player;
 class VideoWidget;
 class SDLRenderer;
+class QTimer;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -28,21 +30,29 @@ public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
 
+signals:
+    // void openDir(QStringList files);
+
 private:
     void initSingalSlot();
     void showFileOpenInfo(QString&& title, QString&& info);
     void startPlayback(const QString& file_path);
     void stopPlayback();
+    void processFolder(const QString& folder_path);
 
     Ui::MainWindow *ui;
     Fluent::FluentMenu* m_file_menu = nullptr;
     QString m_file_path;
+    QStringList m_files_list;
     Fluent::FluentWidget* m_player_widget = nullptr;
     Control* m_control = nullptr;
     VideoWidget* m_video_widget = nullptr;
-    SDLRenderer* m_renderer = nullptr;
 
     // 播放器：run() 内部是阻塞事件循环，必须放在工作线程，避免卡住 Qt 界面
     std::unique_ptr<Player> m_player;
     std::thread m_player_thread;
+    SDLRenderer* m_renderer = nullptr;
+    bool m_is_playing = false;
+    int m_playback_id = 0;   // 播放代际号：作废旧播放线程延迟投递的结束回调
+    QTimer* m_progress_timer = nullptr;
 };

@@ -49,11 +49,16 @@ void Player::SetSeekTimeCallback(std::function<int()> seek_cb)
     if(seek_cb) this->seek_cb = std::move(seek_cb);
 }
 
+void Player::SetMediaReadyCallback(std::function<void(const MediaInfo&)> ready_cb)
+{
+    if (ready_cb) media_ready_cb = std::move(ready_cb);
+}
+
 void Player::GetProgress(PlaybackProgress* out) const
 {
     if (!out) return;
     out->position = _pubPosition.load(std::memory_order_relaxed);
-    out->duration = _duration;
+    out->duration = _duration.load(std::memory_order_relaxed);
     out->paused   = _paused.load(std::memory_order_relaxed);
     out->eos      = !_running.load(std::memory_order_relaxed);
     // out->error    = _error.load(std::memory_order_relaxed);
@@ -748,9 +753,9 @@ int Player::ffmpeg_init()
 
     // 时长必须在 find_stream_info 之后取：在那之前 duration 通常还是 0，
     // 会导致进度条刻度为 0、seek 目标夹取失效（seek 到片尾就"卡死在最后一帧"）
-    _duration = _pFormatCtx->duration > 0
+    _duration.store(_pFormatCtx->duration > 0
               ? _pFormatCtx->duration / (double)AV_TIME_BASE
-              : 0.0;
+              : 0.0, std::memory_order_relaxed);
 
     _videoIndex = av_find_best_stream(_pFormatCtx.get(), AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
     _audioIndex = av_find_best_stream(_pFormatCtx.get(), AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
@@ -761,7 +766,7 @@ int Player::ffmpeg_init()
 
     // 视频轨自己的时长可能比容器短。seek 超过这个点就只有声音没有画面，
     // 表现就是"画面停在最后一帧、音频还在走"，所以单独记下来做 seek 上界。
-    _videoEnd = _duration;
+    _videoEnd = _duration.load(std::memory_order_relaxed);
     if (_has_video)          // 纯音频文件 _videoIndex == -1，绝不能访问 streams[-1]
     {
         AVStream* vStream = _pFormatCtx->streams[_videoIndex];
@@ -995,7 +1000,7 @@ void Player::requestSeekTo(double target_sec)
 
     // 上界取"视频轨结束时间"而不是容器时长：
     // 超过视频轨结尾的区域只有音频，seek 过去就是"有声无画"
-    const double upper = _videoEnd > 0.0 ? _videoEnd : _duration;
+    const double upper = _videoEnd > 0.0 ? _videoEnd : _duration.load(std::memory_order_relaxed);
     if (upper > 0.0 && target_sec > upper - 0.2)
         target_sec = upper - 0.2;
 
@@ -1031,6 +1036,21 @@ int Player::run(std::string file_path)
     }
     if (initSDL() < 0)
         return -1;
+
+    // 初始化完成、即将开始播放前通知媒体信息（时长此时才有效）
+    if (media_ready_cb)
+    {
+        MediaInfo info;
+        info.duration  = _duration.load(std::memory_order_relaxed);
+        info.has_audio = _has_audio.load();
+        info.has_video = _has_video.load();
+        if (_vCodecCtx.get())
+        {
+            info.width  = _vCodecCtx->width;
+            info.height = _vCodecCtx->height;
+        }
+        media_ready_cb(info);
+    }
 
     // 纯视频：没有音频时钟可用，从 0 秒开始以此刻为墙钟起点
     if (!_has_audio.load())
@@ -1141,7 +1161,7 @@ int Player::run(std::string file_path)
                            clock, pending_packets);
                     fflush(stdout);
 
-                    const double upper = _videoEnd > 0.0 ? _videoEnd : _duration;
+                    const double upper = _videoEnd > 0.0 ? _videoEnd : _duration.load(std::memory_order_relaxed);
                     if (_stallRecoveries < 5 && upper > 0.0 && clock < upper - 1.0)
                     {
                         ++_stallRecoveries;
@@ -1237,6 +1257,20 @@ int Player::audio_run()
 
     if (!_has_audio.load())
         return err_info("没有音频流，无法纯音频播放", AVERROR_STREAM_NOT_FOUND);
+
+    if (media_ready_cb)
+    {
+        MediaInfo info;
+        info.duration  = _duration.load(std::memory_order_relaxed);
+        info.has_audio = _has_audio.load();
+        info.has_video = _has_video.load();
+        if (_vCodecCtx.get())
+        {
+            info.width  = _vCodecCtx->width;
+            info.height = _vCodecCtx->height;
+        }
+        media_ready_cb(info);
+    }
 
     // _videoEnabled = false;              // 关键：解复用据此丢弃视频包，不建窗口也不起视频线程
 

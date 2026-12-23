@@ -44,6 +44,8 @@ qt_add_executable(${PROJECT_NAME}
     video_widget.h
     volumedialog.cpp
     volumedialog.h
+    filesdialog.cpp
+    filesdialog.h
     resources.qrc
 
     core/common.hpp

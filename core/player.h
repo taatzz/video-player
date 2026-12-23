@@ -38,6 +38,16 @@ struct PlaybackProgress
     // int    error    = 0;     // AVERROR，0 正常
 };
 
+// 媒体初始化完成后可获取的基本信息（时长等只有 ffmpeg_init 成功后才有效）
+struct MediaInfo
+{
+    double duration  = 0.0;  // 秒，0 表示未知
+    int    width     = 0;
+    int    height    = 0;
+    bool   has_audio = false;
+    bool   has_video = false;
+};
+
 enum class PlayerCommand
 {
     Play,
@@ -74,6 +84,8 @@ public:
     void SetAudioOutput(std::unique_ptr<IAudioOutput> out);
     void SetClockCallback(std::function<void(double)> clock_cb);
     void SetSeekTimeCallback(std::function<int()> seek_cb);
+    // 媒体初始化完成后回调（在播放线程触发，UI 侧需自行切回 GUI 线程）
+    void SetMediaReadyCallback(std::function<void(const MediaInfo&)> ready_cb);
 
     void GetProgress(PlaybackProgress* out) const;
     void Post(PlayerCommand id, double arg = 0.0);
@@ -81,6 +93,7 @@ public:
     // 初始化 + 播放，0 成功、负数失败
     int run(std::string file_path);
     int audio_run();
+    double get_duration() const { return _duration.load(); }
 
 private:
     // 线程
@@ -176,7 +189,7 @@ private:
     std::atomic<double> _discard_until{0.0};
 
     BufferPtr _yuvBuffer;
-    double    _duration = 0.0;           // 容器时长
+    std::atomic<double> _duration{0.0};  // 容器时长（初始化线程写，UI 线程可读）
     double    _videoEnd = 0.0;           // 视频流实际结束时间（可能比 _duration 短）
     std::atomic<double> _pubPosition{0.0};
     int       _stallTicks = 0;           // 连续无帧的 100ms 计数（主线程独占）
@@ -203,4 +216,5 @@ private:
     // clock call baclk
     std::function<void(double)> clock_cb;
     std::function<int()> seek_cb;
+    std::function<void(const MediaInfo&)> media_ready_cb;
 };
