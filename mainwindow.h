@@ -8,6 +8,7 @@
 #include <memory>
 #include <qglobal.h>
 #include <thread>
+#include <QPointer>
 
 #include "control.h"
 
@@ -16,6 +17,11 @@ class VideoWidget;
 class SDLRenderer;
 class QTimer;
 class QssManager;
+
+namespace Fluent {
+class FluentFlyout;
+class FluentLabel;
+}
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -35,7 +41,12 @@ signals:
     // void openDir(QStringList files);
 
 private:
-    void initSingalSlot();
+    void initSingalSlot(); // 信号槽
+    void initShortcuts(); // 快捷键
+    void togglePlayback(); // 暂停/播放
+    void seekRelative(double seconds); // seek
+    void adjustVolume(int volume); // 调整音量
+    void toggleFullScreen(); 
     void showFileOpenInfo(QString&& title, QString&& info);
     void startPlayback(const QString& file_path);
     void stopPlayback();
@@ -57,4 +68,9 @@ private:
     int m_playback_id = 0;   // 播放代际号：作废旧播放线程延迟投递的结束回调
     QTimer* m_progress_timer = nullptr;
     QssManager* m_qss_manager = nullptr;
+
+    // 自定义错误toast提示实现
+    Fluent::FluentFlyout* m_toast_flyout = nullptr;
+    Fluent::FluentLabel* m_toast_label = nullptr;
+    QTimer* m_toast_timer = nullptr;
 };

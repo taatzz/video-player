@@ -30,7 +30,7 @@ FilesDialog::FilesDialog(QWidget* parent) : QWidget(parent)
     // 把默认的“按项滚动”改为“按像素滚动”，垂直拖动会更顺滑
     m_file_view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_file_view->setMinimumHeight(180);
-    m_files_model = new FileListModel();
+    m_files_model = new FileListModel(m_file_view);
     m_file_view->setModel(m_files_model);
 
     root_layout->addWidget(m_file_view);
@@ -63,7 +63,9 @@ void FilesDialog::setCurentFile(int index)
     m_curent_index += index;
     m_curent_index = m_curent_index < 0 ? 0 : m_curent_index;
     m_curent_index = m_curent_index >= m_files_list.size() ? m_files_list.size() - 1 : m_curent_index;
-    emit currentFileChanged(m_curent_index);
+    setCurrentRow();
+    // 不能再手动调用了
+    // emit currentFileChanged(m_curent_index);
 }
 
 void FilesDialog::setCurrentRow()
@@ -73,7 +75,7 @@ void FilesDialog::setCurrentRow()
         return;
 
     const QModelIndex index = m_files_model->index(row, 0);
-    m_file_view->selectionModel()->setCurrentIndex(
-        index, QItemSelectionModel::ClearAndSelect);
+    // 内部会调用currentChanged信号，然后上面的槽函数就会发送信号，再手动发送就会触发两次，从而程序崩溃
+    m_file_view->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
     m_file_view->scrollTo(index, QAbstractItemView::PositionAtCenter);
 }

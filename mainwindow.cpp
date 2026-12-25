@@ -8,16 +8,20 @@
 
 #include "Fluent/FluentMenuBar.h"
 #include "Fluent/FluentMenu.h"
-#include "Fluent/FluentToast.h"
+#include "Fluent/FluentToolTip.h"
+#include "Fluent/FluentFlyout.h"
+#include "Fluent/FluentLabel.h"
 
 #include <Fluent/FluentWidget.h>
 #include <QDebug>
+#include <QShortcut>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QStandardPaths>
+#include <qnamespace.h>
 #include <qstringliteral.h>
 
 MainWindow::MainWindow(QWidget *parent)
@@ -28,6 +32,10 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(QStringLiteral("视频播放器"));
     resize(960, 640);
 
+    // 提前在 GUI 线程初始化 Fluent 的全局 tooltip 管理器，
+    // 避免它首次被创建在其它线程后在窗口失焦时触发跨线程事件断言。
+    Fluent::FluentToolTip::ensureInstalled();
+
     Fluent::FluentMenuBar* menu_bar = new Fluent::FluentMenuBar(this);
     m_file_menu = menu_bar->addFluentMenu(QStringLiteral("文件"));
     m_file_menu->addAction(QStringLiteral("打开文件"));
@@ -36,6 +44,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto w = new Fluent::FluentWidget(this);
     w->setBackgroundRole(Fluent::FluentWidget::BackgroundRole::WindowBackground);
+    w->setFocusPolicy(Qt::StrongFocus);
+    w->setFocus();
     auto layout = new QVBoxLayout(w);
     // 去掉默认边距，让控制栏及其顶部分隔线贴合窗口左右和底部边缘
     layout->setContentsMargins(0, 0, 0, 0);
@@ -59,6 +69,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_control->setFilesEnable(false);
     m_control->setNextEnable(false);
     m_control->setPrevEnable(false);
+    // m_control->setVolumeEnable(false);
 
     layout->addWidget(m_player_widget, 1);
     layout->addWidget(m_control);
@@ -77,8 +88,23 @@ MainWindow::MainWindow(QWidget *parent)
     m_qss_manager->watchFile(QssManager::resolveStyleFile(QStringLiteral("buttons.qss")));
     m_qss_manager->addTarget(this);
 
+    // 轻量 Fluent 风格提示：复用 FluentFlyout + FluentLabel，
+    // 不使用 FluentToast / ToastOverlay / QGraphicsOpacityEffect，避免原生视频子窗口场景下的销毁崩溃
+    m_toast_flyout = new Fluent::FluentFlyout(this);
+    m_toast_label = new Fluent::FluentLabel(this);
+    m_toast_label->setAlignment(Qt::AlignCenter);
+    m_toast_flyout->setContentWidget(m_toast_label);
+    m_toast_flyout->setContentMargins(QMargins(18, 12, 18, 12));
+    m_toast_timer = new QTimer(this);
+    m_toast_timer->setSingleShot(true);
+    m_toast_timer->setInterval(2400);
+    connect(m_toast_timer, &QTimer::timeout, m_toast_flyout, &QWidget::hide);
+
     // 初始化信号槽
     initSingalSlot();
+
+    // 初始化键盘快捷键
+    initShortcuts();
 }
 
 MainWindow::~MainWindow()
@@ -98,6 +124,7 @@ void MainWindow::startPlayback(const QString& file_path)
 
     m_player = std::make_unique<Player>();
     m_player->SetVideoOutput(std::move(renderer));
+    if(m_control) m_player->Post(PlayerCommand::SetVolume, m_control->volume() / 100.0);
 
     const int playback_id = ++m_playback_id;
 
@@ -133,7 +160,10 @@ void MainWindow::startPlayback(const QString& file_path)
             if (m_progress_timer)
                 m_progress_timer->stop();
             if (m_control)
+            {
                 m_control->setPlaybackState(Control::PlaybackState::Idle);
+                // m_control->setVolumeEnable(false);
+            }
         }, Qt::QueuedConnection);
     });
 }
@@ -160,7 +190,6 @@ void MainWindow::stopPlayback()
     }
 }
 
-
 void MainWindow::initSingalSlot()
 {
     // 定时轮询播放位置更新进度条（GetProgress 内部只读原子量，线程安全）
@@ -180,62 +209,73 @@ void MainWindow::initSingalSlot()
     });
     // 打开文件信号槽处理
     connect(m_file_menu->actions()[0], &QAction::triggered, this, [this] {
-        // 打开文件的逻辑
-        QString file_name = QFileDialog::getOpenFileName(this, 
-            QStringLiteral("打开文件"), 
-            QString(), 
-            QStringLiteral("所有文件 (*.*)")
-        );
-        if (!file_name.isEmpty()) {
-            // 处理打开的文件
+        const QString file_name = QFileDialog::getOpenFileName(
+            this,
+            QStringLiteral("打开文件"),
+            QString(),
+            QStringLiteral("所有文件 (*.*)"));
+        if (file_name.isEmpty())
+            return; // 取消/关闭对话框时静默返回，不要弹提示
+
+        // 原生对话框关闭后延后到下一轮事件循环再操作主窗口控件，
+        // 避免在对话框窗口尚未完全清理时同步弹提示 / 启动播放线程
+        QTimer::singleShot(0, this, [this, file_name] {
+            const QFileInfo fi(file_name);
+            if (fi.suffix().toLower() != QStringLiteral("mp4")) {
+                showFileOpenInfo(
+                    QStringLiteral("错误"),
+                    QStringLiteral("选择的文件格式错误，请重新选择"));
+                return;
+            }
+
             m_file_path = file_name;
             qInfo() << "Opened file:" << file_name;
-            auto string_list = file_name.split("/");
-            auto file_name = string_list[string_list.size() - 1];
-            auto idx = file_name.indexOf(".");
-            if(idx == -1 || file_name.sliced(idx + 1) != "mp4")
-            {
-                showFileOpenInfo(
-                    QStringLiteral("错误"), 
-                    QStringLiteral("选择的文件格式错误，请重新选择")
-                );
-            }
-            else
-            {
-                setWindowTitle(QStringLiteral("视频播放器-") + file_name);
-                startPlayback(m_file_path);
-                m_control->setFilesEnable(false);
-            }
-        }
-        else {
-            showFileOpenInfo(
-                QStringLiteral("错误"), 
-                QStringLiteral("选择文件的路径为空，请重新选择")
-            );
-        }   
+            setWindowTitle(QStringLiteral("视频播放器-") + fi.fileName());
+            startPlayback(m_file_path);
+            m_control->setFilesEnable(false);
+            // m_control->setVolumeEnable(true);
+        });
     });
     // 打开文件夹信号槽处理
     connect(m_file_menu->actions()[1], &QAction::triggered, this, [this] {
         // 默认定位到系统“文档”目录，也可以改成上一次打开并保存的路径
-        QString defaultDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        const QString defaultDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
 
-        QString folderPath = QFileDialog::getExistingDirectory(
+        const QString folderPath = QFileDialog::getExistingDirectory(
             this,
             QStringLiteral("选择文件夹"),
             defaultDir,
             QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks
         );
 
-        if (folderPath.isEmpty()) {
+        if (folderPath.isEmpty())
             return; // 用户点击了取消或直接关闭窗口，必须判空
-        }
-        processFolder(folderPath);
-        m_control->setFilesList(m_files_list);
-        m_control->setFilesEnable(true);
-        m_control->setNextEnable(true);
+
+        QTimer::singleShot(0, this, [this, folderPath] {
+            processFolder(folderPath);
+            if(!m_files_list.empty())
+            {
+                m_control->setFilesList(m_files_list);
+                m_control->setFilesEnable(true);
+                m_control->setNextEnable(true);
+                // m_control->setVolumeEnable(true);
+                m_control->setPrevEnable(false);
+            }
+            else 
+            {
+                showFileOpenInfo("错误", "当前文件夹下没有可以播放的视频");
+            }
+        });
     });
     connect(m_control, &Control::fileChanged, this, [this](int index) {
-        if(index < 0 || index >= m_files_list.size()) return;
+        if(index < 0 || index >= m_files_list.size()) 
+        {
+            showFileOpenInfo(
+                QStringLiteral("错误"), 
+                QStringLiteral("选择的文件索引错误，请重新选择")
+            );
+            return;
+        }
         m_file_path = m_files_list[index];
         setWindowTitle(QStringLiteral("视频播放器-") + QFileInfo(m_file_path).fileName());
         startPlayback(m_file_path);
@@ -245,22 +285,7 @@ void MainWindow::initSingalSlot()
         else m_control->setPrevEnable(true);
     });
     // 暂停/播放：以 MainWindow 中的 m_is_playing 为准，按钮状态同步交给 Control
-    connect(m_control, &Control::playButtonClicked, this, [this] {
-        if (!m_player) return;
-        if (m_is_playing) {
-            m_player->Post(PlayerCommand::Pause);
-            m_is_playing = false;
-            m_control->setPlaybackState(Control::PlaybackState::Paused);
-            if (m_progress_timer)
-                m_progress_timer->stop();     // 暂停时不需要继续刷新进度
-        } else {
-            m_player->Post(PlayerCommand::Play);
-            m_is_playing = true;
-            m_control->setPlaybackState(Control::PlaybackState::Playing);
-            if (m_progress_timer)
-                m_progress_timer->start();
-        }
-    });
+    connect(m_control, &Control::playButtonClicked, this, &MainWindow::togglePlayback);
     // 拖动/点击进度条跳转
     connect(m_control, &Control::seekRequested, this, [this](double seconds) {
         if (!m_player) return;
@@ -268,9 +293,82 @@ void MainWindow::initSingalSlot()
     });
     // 音量调整（Control 侧是 0~100，Player 侧需要 0.0~1.0）
     connect(m_control, &Control::volumeChanged, this, [this](int volume) {
-        if (!m_player) return;
-        m_player->Post(PlayerCommand::SetVolume, volume / 100.0);
+        if(m_player) m_player->Post(PlayerCommand::SetVolume, volume / 100.0);
+        else m_control->setVolume(volume);
     });
+}
+
+void MainWindow::initShortcuts()
+{
+    auto addShortcut = [this](const QKeySequence& key, auto&& fn) {
+        auto* shortcut = new QShortcut(key, this);
+        shortcut->setContext(Qt::WindowShortcut); // 窗口激活时生效
+        connect(shortcut, &QShortcut::activated, this, std::forward<decltype(fn)>(fn));
+    };
+
+    addShortcut(QKeySequence(Qt::Key_Space), [this] { togglePlayback(); });
+    addShortcut(QKeySequence(Qt::Key_Left),  [this] { seekRelative(-5.0); });
+    addShortcut(QKeySequence(Qt::Key_Right), [this] { seekRelative(5.0); });
+    addShortcut(QKeySequence(Qt::Key_Up),    [this] { adjustVolume(10); });
+    addShortcut(QKeySequence(Qt::Key_Down),  [this] { adjustVolume(-10); });
+    addShortcut(QKeySequence(Qt::Key_F11),   [this] { toggleFullScreen(); });
+    addShortcut(QKeySequence(Qt::Key_Escape), [this] {
+        if (isFullScreen())
+            showNormal();
+    });
+    addShortcut(QKeySequence(Qt::Key_F), [this]{ showFullScreen(); });
+    addShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Right), [this] {
+        m_control->nextFile();
+    });
+    addShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left), [this] {
+        m_control->prevFile();
+    });
+}
+
+void MainWindow::togglePlayback()
+{
+    if (!m_player) return;
+    if (m_is_playing) 
+    {
+        m_player->Post(PlayerCommand::Pause);
+        m_is_playing = false;
+        m_control->setPlaybackState(Control::PlaybackState::Paused);
+        if (m_progress_timer)
+            m_progress_timer->stop();     // 暂停时不需要继续刷新进度
+    } 
+    else 
+    {
+        m_player->Post(PlayerCommand::Play);
+        m_is_playing = true;
+        m_control->setPlaybackState(Control::PlaybackState::Playing);
+        if (m_progress_timer)
+            m_progress_timer->start();
+    }
+}
+
+void MainWindow::seekRelative(double seconds)
+{
+    if (!m_player)
+    {
+        showFileOpenInfo(
+            QStringLiteral("错误"), 
+            QStringLiteral("播放器出错，无法跳转")
+        );
+        return;
+    }
+    m_player->Post(PlayerCommand::SeekRelative, seconds);
+}
+
+void MainWindow::adjustVolume(int volume)
+{
+    if (!m_control) return;
+    const int next = qBound(0, m_control->volume() + volume, 100);
+    m_control->setVolume(next);   // 由 Control::volumeChanged → 上面的槽统一 Post
+}
+
+void MainWindow::toggleFullScreen()
+{
+    
 }
 
 void MainWindow::processFolder(const QString& folder_path)
@@ -278,9 +376,6 @@ void MainWindow::processFolder(const QString& folder_path)
     m_files_list.clear();
 
     QDir dir(folder_path);
-    // 只收集当前文件夹下一层的 mp4 文件（不递归，兼容大小写扩展名），
-    // 这里只拿列表，不要在这里调用 startPlayback，否则会在 GUI 线程里
-    // 反复启动/停止播放线程（join 阻塞）导致界面卡死。
     const QFileInfoList fileList = dir.entryInfoList(
         { QStringLiteral("*.mp4"), QStringLiteral("*.MP4") },
         QDir::Files | QDir::Readable,
@@ -289,15 +384,23 @@ void MainWindow::processFolder(const QString& folder_path)
 
     for (const QFileInfo& info : fileList)
         m_files_list.append(info.absoluteFilePath());
+
 }
 
 void MainWindow::showFileOpenInfo(QString&& title, QString&& info)
 {
-    Fluent::FluentToast::showToast(
-        this,
-        title,
-        info,
-        Fluent::FluentToast::Position::TopCenter,
-        2400
-    );
+    if (!m_toast_flyout || !m_toast_label)
+        return;
+
+    m_toast_label->setText(title + QStringLiteral("：") + info);
+    m_toast_flyout->adjustSize();
+
+    const int x = (width() - m_toast_flyout->width()) / 2;
+    const QPoint pos = mapToGlobal(QPoint(qMax(0, x), 64));
+
+    if (m_toast_flyout->isVisible())
+        m_toast_flyout->hide();
+
+    m_toast_flyout->showAt(pos);
+    m_toast_timer->start();
 }

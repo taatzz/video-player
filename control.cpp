@@ -85,6 +85,7 @@ Control::Control(QWidget* parent) : Fluent::FluentWidget(parent)
         button->setProperty("buttonType", QString::fromLatin1(type));
         button->setCursor(Qt::PointingHandCursor);
         button->setIconSize(QSize(16, 16));
+        button->setFocusPolicy(Qt::NoFocus);
         return button;
     };
     m_play_button = createButton(QStringLiteral("播放"), QStringLiteral("playButton"), "primary");
@@ -92,6 +93,7 @@ Control::Control(QWidget* parent) : Fluent::FluentWidget(parent)
     m_next_button = createButton(QStringLiteral("下一个"), QStringLiteral("nextButton"), "secondary");
     m_files_button = createButton(QStringLiteral("文件列表"), QStringLiteral("filesButton"), "secondary");
     m_volume_button = createButton(QStringLiteral("音量"), QStringLiteral("volumeButton"), "primary");
+    m_fullscreen_button = createButton(QStringLiteral("全屏"), QStringLiteral("fullscreenButton"), "secondary");
     m_files_button->setIcon(QIcon(":/resources/icons/list.svg"));
     m_volume_button->setIcon(QIcon(":/resources/icons/volume.svg"));
     m_prev_button->setIcon(QIcon(":/resources/icons/prev.svg"));
@@ -111,6 +113,7 @@ Control::Control(QWidget* parent) : Fluent::FluentWidget(parent)
     layout->addWidget(m_next_button);
     layout->addStretch(1);
     layout->addWidget(m_volume_button);
+    layout->addWidget(m_fullscreen_button);
     root_layout->addWidget(control_widget, 1);
  
     updateSplitLineColor();
@@ -124,6 +127,12 @@ Control::Control(QWidget* parent) : Fluent::FluentWidget(parent)
 Control::~Control()
 {
     
+}
+
+void Control::setVolume(int volume)
+{
+    m_volume = volume;
+    m_volume_dialog->setVolume(volume);
 }
 
 void Control::setFilesList(const QStringList& files_list)
@@ -171,6 +180,11 @@ void Control::setFilesEnable(bool enable)
     m_files_button->setEnabled(enable);
 }
 
+void Control::setVolumeEnable(bool enable)
+{
+    m_volume_button->setEnabled(enable);
+}
+
 void Control::setDuration(double duration)
 {
     m_duration = duration > 0.0 ? duration : 0.0;
@@ -201,6 +215,16 @@ void Control::setTime(double time)
         m_updating = false;
     }
     updateTimeLabel();
+}
+
+void Control::nextFile()
+{
+    m_files_dialog->setCurentFile(1);
+}
+
+void Control::prevFile()
+{
+    m_files_dialog->setCurentFile(-1);
 }
 
 void Control::updateTimeLabel()

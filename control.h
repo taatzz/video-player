@@ -27,15 +27,19 @@ public:
     ~Control();
 
     int volume() const { return m_volume; }
+    void setVolume(int volume);
     void setFilesList(const QStringList& files_list);
     void setPlaybackState(PlaybackState state);
     PlaybackState playbackState() const { return m_state; }
     void setPrevEnable(bool enable);
     void setNextEnable(bool enable);
     void setFilesEnable(bool enable);
+    void setVolumeEnable(bool enable);
     void setDuration(double duration);
     void setTime(double time);
     double time() { return m_time; }
+    void nextFile();
+    void prevFile();
 
 signals:
     void playButtonClicked();
@@ -59,6 +63,7 @@ private:
     Fluent::FluentFlyout* m_volume_flyout = nullptr;
     Fluent::FluentFlyout* m_files_flyout = nullptr;
     QPushButton* m_volume_button = nullptr;
+    QPushButton* m_fullscreen_button = nullptr;
     QPushButton* m_prev_button = nullptr;
     QPushButton* m_play_button = nullptr;
     QPushButton* m_next_button = nullptr;
