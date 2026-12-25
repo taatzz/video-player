@@ -321,4 +321,8 @@ void Control::initSingalSlots()
     connect(m_prev_button, &QPushButton::clicked, this, [this]{
         m_files_dialog->setCurentFile(-1);
     });
+    // 全屏
+    connect(m_fullscreen_button, &QPushButton::clicked, this, [this]{
+        emit fullscreenRequested();
+    });
 }

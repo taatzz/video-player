@@ -46,6 +46,7 @@ signals:
     void volumeChanged(int);
     void fileChanged(int);
     void seekRequested(double seconds);
+    void fullscreenRequested();
 
 private:
     void initSingalSlots();

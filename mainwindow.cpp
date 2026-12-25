@@ -296,6 +296,10 @@ void MainWindow::initSingalSlot()
         if(m_player) m_player->Post(PlayerCommand::SetVolume, volume / 100.0);
         else m_control->setVolume(volume);
     });
+    // 全屏
+    connect(m_control, &Control::fullscreenRequested, this, [this] {
+        toggleFullScreen();
+    });
 }
 
 void MainWindow::initShortcuts()
@@ -368,7 +372,12 @@ void MainWindow::adjustVolume(int volume)
 
 void MainWindow::toggleFullScreen()
 {
-    
+    if (isFullScreen())
+        showNormal();
+    else
+        showFullScreen();
+
+    // updateFullScreenChrome();
 }
 
 void MainWindow::processFolder(const QString& folder_path)
