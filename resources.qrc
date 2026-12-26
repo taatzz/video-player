@@ -6,5 +6,7 @@
         <file>resources/icons/prev.svg</file>
         <file>resources/icons/play.svg</file>
         <file>resources/icons/pause.svg</file>
+        <file>resources/icons/full.svg</file>
+        <file>resources/icons/video.svg</file>
     </qresource>
 </RCC>

@@ -18,6 +18,8 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QLabel>
+#include <QPixmap>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QStandardPaths>
@@ -28,6 +30,7 @@ MainWindow::MainWindow(QWidget *parent)
     : Fluent::FluentMainWindow(parent)
     , ui(new Ui::MainWindow)
 {
+    setWindowIcon(QIcon(":/resources/icons/video.svg")); // 设置任务栏图标
     setFluentTitleBarEnabled(true);
     setWindowTitle(QStringLiteral("视频播放器"));
     resize(960, 640);
@@ -57,12 +60,47 @@ MainWindow::MainWindow(QWidget *parent)
     m_player_widget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     m_player_widget->setMinimumHeight(200);
 
-    // 视频画布：提供原生窗口句柄给 SDLRenderer 渲染
+    // 播放区：空闲时显示黑底占位画面，有视频输出时切换到 SDL 的 VideoWidget
     auto* player_layout = new QVBoxLayout(m_player_widget);
     player_layout->setContentsMargins(0, 0, 0, 0);
     player_layout->setSpacing(0);
+
+    m_idle_widget = new QWidget(m_player_widget);
+    m_idle_widget->setObjectName(QStringLiteral("idleScreen"));
+    m_idle_widget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    m_idle_widget->setStyleSheet(QStringLiteral("QWidget#idleScreen { background-color: #000000; }"));
+
+    auto* idle_layout = new QVBoxLayout(m_idle_widget);
+    idle_layout->setContentsMargins(24, 24, 24, 24);
+    idle_layout->setSpacing(12);
+    idle_layout->addStretch(1);
+
+    auto* idle_icon = new QLabel(m_idle_widget);
+    idle_icon->setAlignment(Qt::AlignCenter);
+    idle_icon->setPixmap(QPixmap(QStringLiteral(":/resources/icons/play.svg"))
+                             .scaled(56, 56, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    idle_icon->setStyleSheet(QStringLiteral("background: transparent;"));
+
+    auto* idle_title = new QLabel(QStringLiteral("未选择视频"), m_idle_widget);
+    idle_title->setAlignment(Qt::AlignCenter);
+    idle_title->setStyleSheet(QStringLiteral(
+        "background: transparent; color: #FFFFFF; font-size: 20px; font-weight: 600;"));
+
+    auto* idle_hint = new QLabel(QStringLiteral("通过「文件 → 打开文件 / 打开文件夹」开始播放"), m_idle_widget);
+    idle_hint->setAlignment(Qt::AlignCenter);
+    idle_hint->setStyleSheet(QStringLiteral(
+        "background: transparent; color: #9CA3AF; font-size: 13px;"));
+
+    idle_layout->addWidget(idle_icon);
+    idle_layout->addWidget(idle_title);
+    idle_layout->addWidget(idle_hint);
+    idle_layout->addStretch(1);
+    player_layout->addWidget(m_idle_widget, 1);
+
+    // 视频画布：提供原生窗口句柄给 SDLRenderer 渲染
     m_video_widget = new VideoWidget(m_player_widget);
-    player_layout->addWidget(m_video_widget);
+    player_layout->addWidget(m_video_widget, 1);
+    setVideoSurfaceVisible(false);
 
     // 下方控制栏：固定高度，贴在底部
     m_control = new Control(w);
@@ -117,6 +155,9 @@ MainWindow::~MainWindow()
 void MainWindow::startPlayback(const QString& file_path)
 {
     stopPlayback();
+
+    // 先切回视频画布，保证原生窗口尺寸已按布局更新，再由 SDL 绑定渲染
+    setVideoSurfaceVisible(true);
 
     // SDL 绑定到 VideoWidget 的原生窗口，窗口尺寸/位置/销毁由 Qt 负责
     auto renderer = std::make_unique<SDLRenderer>(m_video_widget->nativeHandle());
@@ -188,6 +229,17 @@ void MainWindow::stopPlayback()
         m_control->setDuration(0.0);
         m_control->setTime(0.0);
     }
+    setVideoSurfaceVisible(false);
+}
+
+void MainWindow::setVideoSurfaceVisible(bool visible)
+{
+    if (m_video_widget)
+        m_video_widget->setVisible(visible);
+    if (m_idle_widget)
+        m_idle_widget->setVisible(!visible);
+    if (m_player_widget && m_player_widget->layout())
+        m_player_widget->layout()->activate();
 }
 
 void MainWindow::initSingalSlot()
@@ -286,6 +338,8 @@ void MainWindow::initSingalSlot()
     });
     // 暂停/播放：以 MainWindow 中的 m_is_playing 为准，按钮状态同步交给 Control
     connect(m_control, &Control::playButtonClicked, this, &MainWindow::togglePlayback);
+    // 点击视频区域切换暂停/恢复
+    connect(m_video_widget, &VideoWidget::clicked, this, &MainWindow::togglePlayback);
     // 拖动/点击进度条跳转
     connect(m_control, &Control::seekRequested, this, [this](double seconds) {
         if (!m_player) return;
@@ -331,7 +385,10 @@ void MainWindow::initShortcuts()
 
 void MainWindow::togglePlayback()
 {
-    if (!m_player) return;
+    if (!m_player || !m_control) return;
+    // 空闲状态（未打开/播放已结束）不允许切换播放，避免对已经退出的播放线程发 Play/Pause
+    if (m_control->playbackState() == Control::PlaybackState::Idle)
+        return;
     if (m_is_playing) 
     {
         m_player->Post(PlayerCommand::Pause);

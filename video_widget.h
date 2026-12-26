@@ -17,8 +17,11 @@ public:
 signals:
     // 控件尺寸变化（供 SDL 同步窗口大小）
     void sizeChanged(int width, int height);
+    // 视频区域被左键单击（用于播放/暂停切换）
+    void clicked();
 
 protected:
     QPaintEngine* paintEngine() const override;
     void resizeEvent(QResizeEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
 };

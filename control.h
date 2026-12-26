@@ -55,6 +55,7 @@ private:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
 
 private:
     VolumeDialog* m_volume_dialog = nullptr;

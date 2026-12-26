@@ -4,10 +4,14 @@
 #include <Fluent/FluentTheme.h>
 #include <QEvent>
 #include <QMouseEvent>
+#include <QPaintEvent>
+#include <QLinearGradient>
 #include <QFrame>
 #include <QStyle>
 #include <QSignalBlocker>
 #include <QHBoxLayout>
+#include <QPainter>
+#include <QPixmap>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <qboxlayout.h>
@@ -35,13 +39,47 @@ QString formatTime(double seconds)
         .arg(s, 2, 10, QLatin1Char('0'));
 }
 
+QPixmap tintedPixmap(const QString& path, const QColor& color)
+{
+    QPixmap pixmap(path);
+    if (pixmap.isNull())
+        return pixmap;
+
+    QPainter painter(&pixmap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(pixmap.rect(), color);
+    painter.end();
+    return pixmap;
+}
+
+// 为 Normal / Hover(Active) / Disabled 分别提供不同颜色的图标，
+// QSS 只能改按钮背景和文字颜色，图标颜色在这里统一指定。
+QIcon makeStateIcon(const QString& path,
+                    const QColor& normalColor,
+                    const QColor& activeColor,
+                    const QColor& disabledColor)
+{
+    QIcon icon;
+    icon.addPixmap(tintedPixmap(path, normalColor), QIcon::Normal, QIcon::Off);
+    icon.addPixmap(tintedPixmap(path, activeColor), QIcon::Active, QIcon::Off);
+    icon.addPixmap(tintedPixmap(path, disabledColor), QIcon::Disabled, QIcon::Off);
+    return icon;
+}
+
+QIcon normalToolIcon(const QString& path)
+{
+    return makeStateIcon(path, QColor(QStringLiteral("#2D3A4F")),
+                         QColor(QStringLiteral("#0F5CC0")),
+                         QColor(QStringLiteral("#9BA6B5")));
+}
+
 } // namespace
 
 Control::Control(QWidget* parent) : Fluent::FluentWidget(parent)
 {
-    // 控制栏使用 Surface（卡片色），与上方播放区的 WindowBackground 形成层次区分
-    setBackgroundRole(Fluent::FluentWidget::BackgroundRole::Surface);
-    setFixedHeight(72);
+    // 背景由 paintEvent 绘制柔和渐变，背景角色设为透明避免基类纯色覆盖
+    setBackgroundRole(Fluent::FluentWidget::BackgroundRole::Transparent);
+    setFixedHeight(96);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     auto root_layout = new QVBoxLayout(this);
@@ -56,7 +94,7 @@ Control::Control(QWidget* parent) : Fluent::FluentWidget(parent)
     root_layout->addWidget(m_split_line);
 
     QHBoxLayout* time_layout = new QHBoxLayout();
-    time_layout->setContentsMargins(20, 4, 20, 0);
+    time_layout->setContentsMargins(24, 6, 24, 0);
     time_layout->setSpacing(12);
     m_time_slider = new Fluent::FluentSlider(Qt::Horizontal, this);
     m_time_slider->setRange(0, 0);
@@ -77,43 +115,79 @@ Control::Control(QWidget* parent) : Fluent::FluentWidget(parent)
     m_volume_flyout = new Fluent::FluentFlyout(this);
     m_volume_flyout->setContentWidget(m_volume_dialog);
     m_volume_flyout->setContentMargins(QMargins(12, 12, 12, 12));
-    // 通用按钮：样式统一由 styles/buttons.qss 控制，通过 buttonType 动态属性选择语义类型，
-    // objectName 用于个别按钮的微调；样式文件热更新后自动重新应用。
-    auto createButton = [this](const QString& text, const QString& objectName, const char* type) {
-        auto* button = new QPushButton(text, this);
+    // 纯图标圆形按钮：外观/尺寸由 QSS（buttonShape="circle"）统一控制，
+    // 图标尺寸与按钮直径匹配；按钮内不显示文字，说明放在 tooltip 中。
+    // 图标尺寸集中在这里调整：普通圆钮 40px 配 22px 图标，主播放圆钮 44px 配 24px 图标
+    const QSize normalIconSize(22, 22);
+    const QSize playIconSize(24, 24);
+
+    auto createButton = [this](const QString& tip, const QString& objectName,
+                               const char* type, const QString& iconPath, const QSize& iconSize) {
+        auto* button = new QPushButton(this);
         button->setObjectName(objectName);
         button->setProperty("buttonType", QString::fromLatin1(type));
+        button->setProperty("buttonShape", QStringLiteral("circle"));
         button->setCursor(Qt::PointingHandCursor);
-        button->setIconSize(QSize(16, 16));
+        button->setText(QString());
+        button->setIcon(normalToolIcon(iconPath));
+        button->setIconSize(iconSize);
+        button->setToolTip(tip);
         button->setFocusPolicy(Qt::NoFocus);
         return button;
     };
-    m_play_button = createButton(QStringLiteral("播放"), QStringLiteral("playButton"), "primary");
-    m_prev_button = createButton(QStringLiteral("上一个"), QStringLiteral("prevButton"), "secondary");
-    m_next_button = createButton(QStringLiteral("下一个"), QStringLiteral("nextButton"), "secondary");
-    m_files_button = createButton(QStringLiteral("文件列表"), QStringLiteral("filesButton"), "secondary");
-    m_volume_button = createButton(QStringLiteral("音量"), QStringLiteral("volumeButton"), "primary");
-    m_fullscreen_button = createButton(QStringLiteral("全屏"), QStringLiteral("fullscreenButton"), "secondary");
-    m_files_button->setIcon(QIcon(":/resources/icons/list.svg"));
-    m_volume_button->setIcon(QIcon(":/resources/icons/volume.svg"));
-    m_prev_button->setIcon(QIcon(":/resources/icons/prev.svg"));
-    m_next_button->setIcon(QIcon(":/resources/icons/next.svg"));
 
-    // 用普通 QWidget 承载按钮行，避免 FluentWidget 默认的 WindowBackground 覆盖控制栏底色
+    // 主播放为强调色；其余按钮统一用白底次按钮，禁用时有明显灰底+浅灰图标区分
+    m_play_button = createButton(QStringLiteral("播放"), QStringLiteral("playButton"),
+                                 "primary", QStringLiteral(":/resources/icons/play.svg"), playIconSize);
+    m_prev_button = createButton(QStringLiteral("上一个"), QStringLiteral("prevButton"),
+                                 "secondary", QStringLiteral(":/resources/icons/prev.svg"), normalIconSize);
+    m_next_button = createButton(QStringLiteral("下一个"), QStringLiteral("nextButton"),
+                                 "secondary", QStringLiteral(":/resources/icons/next.svg"), normalIconSize);
+    m_files_button = createButton(QStringLiteral("文件列表"), QStringLiteral("filesButton"),
+                                  "secondary", QStringLiteral(":/resources/icons/list.svg"), normalIconSize);
+    m_volume_button = createButton(QStringLiteral("音量"), QStringLiteral("volumeButton"),
+                                   "secondary", QStringLiteral(":/resources/icons/volume.svg"), normalIconSize);
+    m_fullscreen_button = createButton(QStringLiteral("全屏"), QStringLiteral("fullscreenButton"),
+                                       "secondary", QStringLiteral(":/resources/icons/full.svg"), normalIconSize);
+
+    // 左侧文件按钮、居中播放传输组、右侧音量/全屏组；左右等宽容器保证中间组严格居中
     auto control_widget = new QWidget(this);
     control_widget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     auto layout = new QHBoxLayout(control_widget);
-    layout->setContentsMargins(20, 0, 20, 0);
-    layout->setSpacing(16);
-    
-    layout->addWidget(m_files_button);
+    layout->setContentsMargins(24, 4, 24, 10);
+    layout->setSpacing(0);
+    layout->setAlignment(Qt::AlignVCenter);
+
+    auto left_group = new QWidget(control_widget);
+    left_group->setFixedWidth(96);
+    auto left_layout = new QHBoxLayout(left_group);
+    left_layout->setContentsMargins(0, 0, 0, 0);
+    left_layout->setSpacing(0);
+    left_layout->addWidget(m_files_button);
+    left_layout->addStretch(1);
+
+    auto transport_group = new QWidget(control_widget);
+    auto transport_layout = new QHBoxLayout(transport_group);
+    transport_layout->setContentsMargins(0, 0, 0, 0);
+    transport_layout->setSpacing(10);
+    transport_layout->addWidget(m_prev_button);
+    transport_layout->addWidget(m_play_button);
+    transport_layout->addWidget(m_next_button);
+
+    auto right_group = new QWidget(control_widget);
+    right_group->setFixedWidth(96);
+    auto right_layout = new QHBoxLayout(right_group);
+    right_layout->setContentsMargins(0, 0, 0, 0);
+    right_layout->setSpacing(8);
+    right_layout->addStretch(1);
+    right_layout->addWidget(m_volume_button);
+    right_layout->addWidget(m_fullscreen_button);
+
+    layout->addWidget(left_group);
     layout->addStretch(1);
-    layout->addWidget(m_prev_button);
-    layout->addWidget(m_play_button);
-    layout->addWidget(m_next_button);
+    layout->addWidget(transport_group);
     layout->addStretch(1);
-    layout->addWidget(m_volume_button);
-    layout->addWidget(m_fullscreen_button);
+    layout->addWidget(right_group);
     root_layout->addWidget(control_widget, 1);
  
     updateSplitLineColor();
@@ -145,22 +219,26 @@ void Control::setPlaybackState(PlaybackState state)
     m_state = state;
     m_time_slider->setEnabled(state != PlaybackState::Idle);
 
+    m_play_button->setText(QString());
     switch (state) {
     case PlaybackState::Playing:
         m_play_button->setEnabled(true);
-        m_play_button->setText(QStringLiteral("暂停"));
-        m_play_button->setIcon(QIcon(":/resources/icons/pause.svg"));
+        m_play_button->setToolTip(QStringLiteral("暂停"));
+        m_play_button->setIcon(makeStateIcon(QStringLiteral(":/resources/icons/pause.svg"),
+                                            Qt::white, Qt::white, QColor(QStringLiteral("#8F9AA9"))));
         break;
     case PlaybackState::Paused:
         m_play_button->setEnabled(true);
-        m_play_button->setText(QStringLiteral("播放"));
-        m_play_button->setIcon(QIcon(":/resources/icons/play.svg"));
+        m_play_button->setToolTip(QStringLiteral("播放"));
+        m_play_button->setIcon(makeStateIcon(QStringLiteral(":/resources/icons/play.svg"),
+                                            Qt::white, Qt::white, QColor(QStringLiteral("#8F9AA9"))));
         break;
     case PlaybackState::Idle:
     default:
         m_play_button->setEnabled(false);
-        m_play_button->setText(QStringLiteral("播放"));
-        m_play_button->setIcon(QIcon(":/resources/icons/play.svg"));
+        m_play_button->setToolTip(QStringLiteral("播放"));
+        m_play_button->setIcon(makeStateIcon(QStringLiteral(":/resources/icons/play.svg"),
+                                            Qt::white, Qt::white, QColor(QStringLiteral("#8F9AA9"))));
         break;
     }
 }
@@ -252,10 +330,24 @@ bool Control::eventFilter(QObject* watched, QEvent* event)
     return Fluent::FluentWidget::eventFilter(watched, event);
 }
 
+void Control::paintEvent(QPaintEvent* event)
+{
+    Q_UNUSED(event)
+    // 柔和的水平浅蓝渐变控制栏背景，与上方黑色播放区形成层次
+    QLinearGradient gradient(0, 0, width(), 0);
+    gradient.setColorAt(0.0, QColor(QStringLiteral("#FFFFFF")));
+    gradient.setColorAt(0.5, QColor(QStringLiteral("#F6F9FF")));
+    gradient.setColorAt(1.0, QColor(QStringLiteral("#E9F2FF")));
+
+    QPainter p(this);
+    p.setPen(Qt::NoPen);
+    p.setBrush(gradient);
+    p.drawRect(rect());
+}
+
 void Control::updateSplitLineColor()
 {
-    const QColor color = Fluent::ThemeManager::instance().tokens().neutral.stroke;
-    m_split_line->setStyleSheet(QStringLiteral("background-color: %1;").arg(color.name()));
+    m_split_line->setStyleSheet(QStringLiteral("background-color: #DCE6F4;"));
 }
 
 void Control::initSingalSlots()

@@ -50,6 +50,7 @@ private:
     void showFileOpenInfo(QString&& title, QString&& info);
     void startPlayback(const QString& file_path);
     void stopPlayback();
+    void setVideoSurfaceVisible(bool visible);
     void processFolder(const QString& folder_path);
 
     Ui::MainWindow *ui;
@@ -59,6 +60,7 @@ private:
     Fluent::FluentWidget* m_player_widget = nullptr;
     Control* m_control = nullptr;
     VideoWidget* m_video_widget = nullptr;
+    QWidget* m_idle_widget = nullptr;
 
     // 播放器：run() 内部是阻塞事件循环，必须放在工作线程，避免卡住 Qt 界面
     std::unique_ptr<Player> m_player;

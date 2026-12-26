@@ -1,5 +1,6 @@
 #include "video_widget.h"
 
+#include <QMouseEvent>
 #include <QResizeEvent>
 
 VideoWidget::VideoWidget(QWidget* parent)
@@ -28,4 +29,14 @@ void VideoWidget::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
     emit sizeChanged(event->size().width(), event->size().height());
+}
+
+void VideoWidget::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton) {
+        emit clicked();
+        event->accept();
+        return;
+    }
+    QWidget::mousePressEvent(event);
 }

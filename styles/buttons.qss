@@ -1,160 +1,188 @@
 /*
- * 通用按钮样式（支持热更新：保存本文件后程序立即重新应用，无需重启）
+ * 现代通用按钮样式（支持热更新：保存本文件后程序立即重新应用）
  *
- * 用法：
- *   1. 普通 QPushButton 直接套用基础样式；
- *   2. 通过动态属性设置语义类型：btn->setProperty("buttonType", "primary");
- *      支持：primary / secondary / danger / ghost / icon
- *   3. 通过对象名做单个按钮的微调：btn->setObjectName("playButton");
- *
- * 注意：动态属性/对象名只在控件创建时设置一次即可；运行期若修改属性，
- *      需要手动 unpolish/polish 一次控件才会刷新样式。
+ * 设计要点：
+ * - 轻边框、圆角、低对比度填充，减少传统灰框的厚重感；
+ * - 强调色只留给主操作（如播放/暂停），次按钮采用柔和的中性/浅蓝 hover；
+ * - 清晰的 hover / pressed / focus / disabled 层次；
+ * - 语义类型通过 buttonType 动态属性指定：
+ *     primary / secondary / danger / ghost / icon
+ * - 个别按钮通过 objectName 微调尺寸，不在 C++ 中写死颜色。
  */
 
 /* ===================== 通用基础按钮 ===================== */
 QPushButton {
-    min-height: 30px;
-    padding: 0 14px;
-    border-radius: 6px;
-    border: 1px solid #D0D5DD;
-    background-color: #FFFFFF;
+    min-height: 32px;
+    padding: 0px 14px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background-color: #F3F4F6;
     color: #1F2937;
     font-size: 13px;
     font-weight: 500;
+    text-align: center;
 }
 
 QPushButton:hover {
-    background-color: #F3F4F6;
-    border-color: #B7C0CC;
+    background-color: #E8F1FC;
+    border-color: #D4E4FA;
+    color: #0F5CC0;
 }
 
 QPushButton:pressed {
-    background-color: #E5E7EB;
-    border-color: #9CA3AF;
+    background-color: #D9E8FB;
+    border-color: #BDD5F5;
+    color: #0B4A9E;
 }
 
 QPushButton:focus {
-    border-color: #2563EB;
+    border: 1px solid #60A5FA;
 }
 
 QPushButton:disabled {
-    background-color: #E5E7EB;
-    color: #9CA3AF;
-    border-color: #D1D5DB;
+    background-color: #F5F6F8;
+    border-color: transparent;
+    color: #A6B0BE;
 }
 
-/* ===================== 主按钮（强调色） ===================== */
+/* ===================== 主按钮（强调色渐变，仅用于主操作） ===================== */
 QPushButton[buttonType="primary"] {
-    background-color: #2563EB;
+    min-height: 34px;
+    padding: 0px 18px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #3B82F6, stop:1 #2563EB);
     color: #FFFFFF;
-    border-color: #1D4ED8;
+    border: 1px solid #2563EB;
+    border-radius: 8px;
+    font-weight: 600;
 }
 
 QPushButton[buttonType="primary"]:hover {
-    background-color: #1D4ED8;
-    border-color: #1E40AF;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #2563EB, stop:1 #1D4ED8);
+    border-color: #1D4ED8;
+    color: #FFFFFF;
 }
 
 QPushButton[buttonType="primary"]:pressed {
     background-color: #1E40AF;
     border-color: #1E3A8A;
+    color: #FFFFFF;
 }
 
 QPushButton[buttonType="primary"]:focus {
-    border-color: #93C5FD;
+    border: 1px solid #93C5FD;
 }
 
 QPushButton[buttonType="primary"]:disabled {
-    background-color: #E5E7EB;
-    color: #9CA3AF;
-    border-color: #D1D5DB;
+    background: #E3E8F0;
+    border: 1px solid #D5DCE7;
+    color: #8F9AA9;
 }
 
-/* ===================== 次按钮（显式声明） ===================== */
+/* ===================== 次按钮（白底轻边框，hover 淡蓝高亮） ===================== */
 QPushButton[buttonType="secondary"] {
     background-color: #FFFFFF;
-    color: #1F2937;
-    border-color: #D0D5DD;
+    color: #26324B;
+    border: 1px solid #D8E3F0;
+    border-radius: 8px;
 }
 
 QPushButton[buttonType="secondary"]:hover {
-    background-color: #F3F4F6;
-    border-color: #B7C0CC;
+    background-color: #E6F1FF;
+    border-color: #A9D0FF;
+    color: #0F5CC0;
 }
 
 QPushButton[buttonType="secondary"]:pressed {
-    background-color: #E5E7EB;
-    border-color: #9CA3AF;
+    background-color: #D1E6FF;
+    border-color: #84BCFF;
+    color: #0B4A9E;
 }
 
 QPushButton[buttonType="secondary"]:disabled {
-    background-color: #E5E7EB;
-    color: #9CA3AF;
-    border-color: #D1D5DB;
+    background-color: #E5E9F0;
+    border-color: #D3DBE7;
+    color: #9BA6B5;
 }
 
 /* ===================== 危险操作按钮 ===================== */
 QPushButton[buttonType="danger"] {
     background-color: #DC2626;
     color: #FFFFFF;
-    border-color: #B91C1C;
+    border: 1px solid #DC2626;
+    border-radius: 8px;
+    font-weight: 600;
 }
 
 QPushButton[buttonType="danger"]:hover {
     background-color: #B91C1C;
-    border-color: #991B1B;
+    border-color: #B91C1C;
+    color: #FFFFFF;
 }
 
 QPushButton[buttonType="danger"]:pressed {
     background-color: #991B1B;
-    border-color: #7F1D1D;
+    border-color: #991B1B;
+    color: #FFFFFF;
 }
 
 QPushButton[buttonType="danger"]:disabled {
-    background-color: #E5E7EB;
-    color: #9CA3AF;
-    border-color: #D1D5DB;
+    background-color: #F5E6E6;
+    border-color: transparent;
+    color: #C39B9B;
 }
 
-/* ===================== 透明按钮（工具栏/图标按钮） ===================== */
+/* ===================== 透明按钮（工具栏 / 传输控制区） ===================== */
 QPushButton[buttonType="ghost"] {
     background-color: transparent;
-    color: #1F2937;
-    border-color: transparent;
+    color: #334155;
+    border: 1px solid transparent;
+    border-radius: 8px;
 }
 
 QPushButton[buttonType="ghost"]:hover {
-    background-color: #F3F4F6;
-    border-color: #E5E7EB;
+    background-color: #EEF5FE;
+    border-color: transparent;
+    color: #0F5CC0;
 }
 
 QPushButton[buttonType="ghost"]:pressed {
-    background-color: #E5E7EB;
-    border-color: #D1D5DB;
+    background-color: #DFECFD;
+    border-color: transparent;
+    color: #0B4A9E;
 }
 
 QPushButton[buttonType="ghost"]:disabled {
     background-color: transparent;
-    color: #9CA3AF;
     border-color: transparent;
+    color: #A3ADBA;
 }
 
 /* ===================== 纯图标方形按钮 ===================== */
 QPushButton[buttonType="icon"] {
-    min-width: 32px;
-    max-width: 32px;
-    min-height: 32px;
-    max-height: 32px;
-    padding: 0;
-    border-radius: 6px;
+    min-width: 34px;
+    max-width: 34px;
+    min-height: 34px;
+    max-height: 34px;
+    padding: 0px;
+    border-radius: 8px;
 }
 
-/* ===================== 单个按钮的对象名微调 ===================== */
+/* ===================== 圆形纯图标按钮（buttonShape="circle"） ===================== */
+/* 40x40 固定尺寸 + border-radius: 20px = 正圆；图标在代码中设 22x22 */
+QPushButton[buttonShape="circle"] {
+    min-width: 40px;
+    max-width: 40px;
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0px;
+    border-radius: 20px;
+}
+
+/* 主播放按钮稍大一圈（44x44），图标在代码中设 24x24 */
 QPushButton#playButton {
-    min-width: 88px;
-    font-weight: 600;
-}
-
-QPushButton#volumeButton {
-    min-width: 80px;
+    min-width: 44px;
+    max-width: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    border-radius: 22px;
 }
