@@ -217,6 +217,8 @@ void Control::setFilesList(const QStringList& files_list)
 void Control::setPlaybackState(PlaybackState state)
 {
     m_state = state;
+    if (state == PlaybackState::Idle)
+        m_seekPending = false;
     m_time_slider->setEnabled(state != PlaybackState::Idle);
 
     m_play_button->setText(QString());
@@ -266,6 +268,8 @@ void Control::setVolumeEnable(bool enable)
 void Control::setDuration(double duration)
 {
     m_duration = duration > 0.0 ? duration : 0.0;
+    if (m_duration <= 0.0)
+        m_seekPending = false;
     if (m_time > m_duration)
         m_time = m_duration;
 
@@ -283,6 +287,18 @@ void Control::setTime(double time)
 {
     if (m_seeking || m_time_slider->isSliderDown())
         return; // 用户正在操作进度条时不覆盖
+
+    // seek 发出后，播放器需要一点时间处理命令并重新定位；
+    // 这期间轮询上来的还是旧位置，直接忽略，避免进度条先跳回旧位置再跳回目标位置。
+    if (m_seekPending) {
+        const bool reached = qAbs(time - m_pendingSeekTarget) <= 0.8;
+        // 暂停状态下播放器通常要等到恢复播放才真正执行 seek，此时不能超时回退
+        const bool timedOut = (m_state != PlaybackState::Paused)
+                           && (m_seekTimer.elapsed() > 1500);
+        if (!reached && !timedOut)
+            return;
+        m_seekPending = false;
+    }
 
     m_time = time < 0.0 ? 0.0 : (m_duration > 0.0 && time > m_duration ? m_duration : time);
 
@@ -323,20 +339,31 @@ bool Control::eventFilter(QObject* watched, QEvent* event)
             auto* me = static_cast<QMouseEvent*>(event);
             if (me->button() == Qt::LeftButton && m_seeking) {
                 m_seeking = false;
-                emit seekRequested(m_time_slider->value() / 1000.0);
+                const double target = m_time_slider->value() / 1000.0;
+                m_time = target;
+                beginPendingSeek(target);
+                updateTimeLabel();
+                emit seekRequested(target);
             }
         }
     }
     return Fluent::FluentWidget::eventFilter(watched, event);
 }
 
+void Control::beginPendingSeek(double target)
+{
+    m_seekPending = true;
+    m_pendingSeekTarget = target;
+    m_seekTimer.restart();
+}
+
 void Control::paintEvent(QPaintEvent* event)
 {
     Q_UNUSED(event)
-    // 柔和的水平浅蓝渐变控制栏背景，与上方黑色播放区形成层次
+    // 左右浅蓝、中间白色的对称水平渐变，视觉重心落在中间的播放控制组上
     QLinearGradient gradient(0, 0, width(), 0);
-    gradient.setColorAt(0.0, QColor(QStringLiteral("#FFFFFF")));
-    gradient.setColorAt(0.5, QColor(QStringLiteral("#F6F9FF")));
+    gradient.setColorAt(0.0, QColor(QStringLiteral("#E9F2FF")));
+    gradient.setColorAt(0.5, QColor(QStringLiteral("#FFFFFF")));
     gradient.setColorAt(1.0, QColor(QStringLiteral("#E9F2FF")));
 
     QPainter p(this);
@@ -402,6 +429,7 @@ void Control::initSingalSlots()
         updateTimeLabel();
         if (!m_seeking) {
             // 键盘方向键等非鼠标拖动方式：直接 seek
+            beginPendingSeek(m_time);
             emit seekRequested(m_time);
         }
     });

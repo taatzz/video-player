@@ -1,5 +1,6 @@
 #pragma once
 #include <QWidget>
+#include <QElapsedTimer>
 #include <qtmetamacros.h>
 
 #include "volumedialog.h"
@@ -52,6 +53,7 @@ private:
     void initSingalSlots();
     void updateSplitLineColor();
     void updateTimeLabel();
+    void beginPendingSeek(double target);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -76,5 +78,8 @@ private:
     double m_duration = 0.0;
     bool m_seeking = false;   // 用户正在拖动/点击进度条
     bool m_updating = false;  // 程序正在更新进度条（用于屏蔽回环，但不能屏蔽滑块自身信号）
+    bool m_seekPending = false;        // 已发出 seek，等待播放器真正到达目标位置
+    double m_pendingSeekTarget = 0.0;  // 本次 seek 的目标秒数
+    QElapsedTimer m_seekTimer;         // 防止播放器长时间未响应时进度条永久卡住
     PlaybackState m_state = PlaybackState::Idle;
 };
